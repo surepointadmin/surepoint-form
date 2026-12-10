@@ -1483,6 +1483,47 @@
       background: var(--green-light); border-color: rgba(48,176,110,.35); color: #146c43;
     }
     .assign-tab[data-assign="assigned"].active .assign-cnt { background: rgba(48,176,110,.2); color: #146c43; }
+    .assign-tab[data-assign="hold"].active {
+      background: #f2f4f6; border-color: var(--gray-400); color: var(--gray-700);
+    }
+    .assign-tab[data-assign="hold"].active .assign-cnt { background: var(--gray-300); color: var(--gray-700); }
+
+    /* 보류 처리/상태 박스 */
+    .hold-box { margin-top: 10px; padding: 12px; border-radius: 10px; background: #f6f7f9; border: 1px solid var(--gray-200); }
+    .hold-box-label { font-size: 12px; font-weight: 800; color: var(--gray-700); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+    .hold-reason-input {
+      width: 100%; padding: 10px 12px; font-size: 14px; border: 1px solid var(--gray-200);
+      border-radius: 9px; background: #fff; font-family: inherit; resize: vertical; min-height: 44px;
+    }
+    .hold-reason-input:focus { outline: none; border-color: var(--gray-500); box-shadow: 0 0 0 3px rgba(139,149,161,.15); }
+    .btn-hold {
+      margin-top: 8px; width: 100%; padding: 11px; font-size: 14px; font-weight: 700; border: none;
+      border-radius: 9px; background: var(--gray-700); color: #fff; cursor: pointer; font-family: inherit;
+      position: relative; transition: background .15s ease;
+    }
+    .btn-hold:hover { background: var(--gray-900); }
+    .btn-hold.loading { color: transparent; pointer-events: none; }
+    .btn-hold.loading::after {
+      content: ''; position: absolute; top: 50%; left: 50%; width: 15px; height: 15px;
+      margin: -7.5px 0 0 -7.5px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    .hold-status { margin-top: 10px; padding: 12px; border-radius: 10px; background: #f2f4f6; border: 1px solid var(--gray-300); }
+    .hold-status-top { font-size: 13px; font-weight: 800; color: var(--gray-700); display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .hold-status-reason { font-size: 13px; color: var(--gray-700); white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+    .hold-status-reason .hs-date { font-size: 11px; font-weight: 600; color: var(--gray-500); display: block; margin-bottom: 2px; }
+    .btn-unhold {
+      margin-top: 10px; width: 100%; padding: 10px; font-size: 13px; font-weight: 700; border: 1px solid var(--gray-300);
+      border-radius: 9px; background: #fff; color: var(--gray-800); cursor: pointer; font-family: inherit;
+      position: relative; transition: all .15s ease;
+    }
+    .btn-unhold:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
+    .btn-unhold.loading { color: transparent; pointer-events: none; }
+    .btn-unhold.loading::after {
+      content: ''; position: absolute; top: 50%; left: 50%; width: 14px; height: 14px;
+      margin: -7px 0 0 -7px; border: 2px solid rgba(0,0,0,.2); border-top-color: var(--gray-700);
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
 
     /* 목록 배정 딱지 */
     .assign-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 100px; }
@@ -2150,6 +2191,7 @@
         <div class="assign-tabs" id="history-assigntabs">
           <button type="button" class="assign-tab active" data-assign="unassigned">미배정 <span class="assign-cnt" id="cnt-unassigned">0</span></button>
           <button type="button" class="assign-tab" data-assign="assigned">배정 <span class="assign-cnt" id="cnt-assigned">0</span></button>
+          <button type="button" class="assign-tab" data-assign="hold">보류 <span class="assign-cnt" id="cnt-hold">0</span></button>
         </div>
 
         <!-- 기간 필터 -->
@@ -2242,6 +2284,7 @@
       updateWebhookUrl: 'https://nfrnd.app.n8n.cloud/webhook/surepoint-update',   // POST: 접수 건 수정
       deleteWebhookUrl: 'https://nfrnd.app.n8n.cloud/webhook/surepoint-delete',   // POST: 접수 건 삭제
       assignWebhookUrl: 'https://nfrnd.app.n8n.cloud/webhook/surepoint-assign',   // POST: 담당자 배정 + 잔디 알림
+      holdWebhookUrl: 'https://nfrnd.app.n8n.cloud/webhook/surepoint-hold',       // POST: 보류 처리 + 영업툴 실패·보류 딜 생성
       maxRetries: 3,
       retryDelay: 1000,
       timeout: 30000
@@ -3041,7 +3084,7 @@
 
       if (rec) {
         // 배정 상태에 맞는 서브탭으로 맞춰줌 (배정완료면 '배정' 탭)
-        historyAssign = isAssigned(rec) ? 'assigned' : 'unassigned';
+        historyAssign = isHeld(rec) ? 'hold' : isAssigned(rec) ? 'assigned' : 'unassigned';
         document.querySelectorAll('#history-assigntabs .assign-tab').forEach(b => {
           b.classList.toggle('active', b.dataset.assign === historyAssign);
         });
@@ -3192,6 +3235,7 @@
     let historyTime = 'all';      // 기간: all | today | week
     let historyAssign = 'unassigned'; // 문의 전용: unassigned | assigned
     const isAssigned = r => !!(r.assignee && String(r.assignee).trim());
+    const isHeld = r => /보류/.test(String(r.status || ''));
     let currentDetail = null;
 
     function esc(s) {
@@ -3332,13 +3376,19 @@
       let items;
       if (historyType === 'inquiry') {
         assignTabsEl.style.display = 'flex';
-        const unCount = typed.filter(r => !isAssigned(r)).length;
-        const asCount = typed.filter(r => isAssigned(r)).length;
+        const unCount = typed.filter(r => !isAssigned(r) && !isHeld(r)).length;
+        const asCount = typed.filter(r => isAssigned(r) && !isHeld(r)).length;
+        const hdCount = typed.filter(r => isHeld(r)).length;
         const cntUn = document.getElementById('cnt-unassigned');
         const cntAs = document.getElementById('cnt-assigned');
+        const cntHd = document.getElementById('cnt-hold');
         if (cntUn) cntUn.textContent = unCount;
         if (cntAs) cntAs.textContent = asCount;
-        items = typed.filter(r => historyAssign === 'assigned' ? isAssigned(r) : !isAssigned(r));
+        if (cntHd) cntHd.textContent = hdCount;
+        items = typed.filter(r =>
+          historyAssign === 'hold' ? isHeld(r)
+          : historyAssign === 'assigned' ? (isAssigned(r) && !isHeld(r))
+          : (!isAssigned(r) && !isHeld(r)));
       } else {
         assignTabsEl.style.display = 'none';
         items = typed;
@@ -3351,7 +3401,7 @@
       });
 
       const typeName = historyType === 'install' ? '설치' : '문의';
-      const assignName = historyType === 'inquiry' ? (historyAssign === 'assigned' ? ' · 배정' : ' · 미배정') : '';
+      const assignName = historyType === 'inquiry' ? (historyAssign === 'hold' ? ' · 보류' : historyAssign === 'assigned' ? ' · 배정' : ' · 미배정') : '';
       countEl.textContent = `${typeName}${assignName} ${items.length}건${q ? ` · '${q}' 검색` : ''}`;
       listEl.innerHTML = '';
 
@@ -3359,7 +3409,9 @@
         if (historyRecords.length === 0) {
           stateEl.innerHTML = '📭 접수 내역이 없습니다';
         } else if (historyType === 'inquiry') {
-          stateEl.innerHTML = historyAssign === 'unassigned'
+          stateEl.innerHTML = historyAssign === 'hold'
+            ? '⏸ 보류된 문의가 없어요.'
+            : historyAssign === 'unassigned'
             ? '✅ 미배정 문의가 없어요 — 다 배정됐네요!'
             : '아직 배정된 문의가 없어요.<br><span style="font-size:12px;color:var(--gray-400)">문의를 열어 담당자를 배정해보세요.</span>';
         } else {
@@ -3381,7 +3433,9 @@
         const card = document.createElement('div');
         card.className = 'history-item';
         const assignBadge = t === 'inquiry'
-          ? (isAssigned(r)
+          ? (isHeld(r)
+              ? `<span class="assign-badge" style="background:var(--gray-200);color:var(--gray-700)">⏸ 보류</span>`
+              : isAssigned(r)
               ? `<span class="assign-badge on">👤 ${esc(r.assignee)}</span>`
               : `<span class="assign-badge off">미배정</span>`)
           : '';
@@ -3521,19 +3575,12 @@
       const assignBox = document.getElementById('detail-assign');
       if (type === 'inquiry') {
         const cur = r.assignee ? String(r.assignee).trim() : '';
+        const held = isHeld(r);
         const memos = parseMemos(r.assign_memo);
         const first = memos.length ? splitMemoEntry(memos[0]) : { date: '', body: '' };
-        assignBox.style.display = 'block';
-        assignBox.innerHTML = `
-          <div class="assign-box-label">👤 담당자 배정</div>
-          <div class="assign-box-row">
-            <input type="text" id="assign-name" list="assignee-list" placeholder="담당자 이름 선택 또는 입력" value="${esc(cur)}" />
-            <button type="button" class="btn-assign" id="assign-btn">${cur ? '변경' : '배정'}</button>
-          </div>
-          <div class="assign-cur${cur ? '' : ' none'}">${cur ? `현재 배정: <b>${esc(cur)}</b>` : '아직 배정 안 됨'}</div>
-          ${memos.length ? `
+        const memoCarousel = memos.length ? `
           <div class="memo-carousel">
-            <div class="memo-carousel-head"><b>📝 배정 메모</b>${memos.length > 1 ? `<span class="memo-count"><span id="memo-idx">1</span>/${memos.length}</span>` : ''}</div>
+            <div class="memo-carousel-head"><b>📝 ${held ? '보류 사유 · 메모' : '배정 메모'}</b>${memos.length > 1 ? `<span class="memo-count"><span id="memo-idx">1</span>/${memos.length}</span>` : ''}</div>
             <div class="memo-carousel-view">
               ${memos.length > 1 ? `<button type="button" class="memo-nav prev" id="memo-prev" aria-label="이전 메모">‹</button>` : ''}
               <div class="memo-slide">
@@ -3543,14 +3590,45 @@
               ${memos.length > 1 ? `<button type="button" class="memo-nav next" id="memo-next" aria-label="다음 메모">›</button>` : ''}
             </div>
             ${memos.length > 1 ? `<div class="memo-dots" id="memo-dots">${memos.map((_, i) => `<span class="memo-dot${i === 0 ? ' active' : ''}" data-i="${i}"></span>`).join('')}</div>` : ''}
-          </div>` : ''}
+          </div>` : '';
+        const memoAddRow = `
           <div class="assign-box-row memo-add-row">
-            <textarea id="assign-memo" class="assign-memo" rows="2" placeholder="새 배정 메모 입력 → '메모 추가' (최신이 맨 앞)"></textarea>
+            <textarea id="assign-memo" class="assign-memo" rows="2" placeholder="새 메모 입력 → '메모 추가' (최신이 맨 앞)"></textarea>
             <button type="button" class="btn-assign btn-memo" id="memo-add-btn">메모 추가</button>
-          </div>
-        `;
-        document.getElementById('assign-btn').onclick = doAssign;
-        document.getElementById('memo-add-btn').onclick = doAddMemo;
+          </div>`;
+        assignBox.style.display = 'block';
+        if (held) {
+          assignBox.innerHTML = `
+            <div class="hold-status">
+              <div class="hold-status-top">⏸ 보류 상태</div>
+              <div class="hold-status-reason">이 문의는 보류 처리되어 영업툴 '실패·보류'로 이동했어요. 사유·메모는 아래에서 확인하세요.</div>
+              <button type="button" class="btn-unhold" id="unhold-btn">↩︎ 보류 해제 (미배정으로 되돌리기)</button>
+            </div>
+            ${memoCarousel}
+            ${memoAddRow}
+          `;
+          document.getElementById('unhold-btn').onclick = doUnhold;
+          document.getElementById('memo-add-btn').onclick = doAddMemo;
+        } else {
+          assignBox.innerHTML = `
+            <div class="assign-box-label">👤 담당자 배정</div>
+            <div class="assign-box-row">
+              <input type="text" id="assign-name" list="assignee-list" placeholder="담당자 이름 선택 또는 입력" value="${esc(cur)}" />
+              <button type="button" class="btn-assign" id="assign-btn">${cur ? '변경' : '배정'}</button>
+            </div>
+            <div class="assign-cur${cur ? '' : ' none'}">${cur ? `현재 배정: <b>${esc(cur)}</b>` : '아직 배정 안 됨'}</div>
+            ${memoCarousel}
+            ${memoAddRow}
+            <div class="hold-box">
+              <div class="hold-box-label">⏸ 보류 처리</div>
+              <textarea id="hold-reason" class="hold-reason-input" rows="2" placeholder="보류 사유 입력 (예: 예산 보류, 연락 두절 등)"></textarea>
+              <button type="button" class="btn-hold" id="hold-btn">보류하기 (영업툴 실패·보류로 이동)</button>
+            </div>
+          `;
+          document.getElementById('assign-btn').onclick = doAssign;
+          document.getElementById('memo-add-btn').onclick = doAddMemo;
+          document.getElementById('hold-btn').onclick = doHold;
+        }
         // 메모 캐러셀 넘기기 (최신이 맨 앞, 1/N 표시)
         if (memos.length > 1) {
           let mi = 0;
@@ -3656,6 +3734,90 @@
       } catch (err) {
         log('error', '메모 추가 실패', { error: err.message });
         toast('메모 추가 실패: ' + err.message, 'error');
+      } finally {
+        btn.classList.remove('loading'); btn.disabled = false;
+      }
+    }
+
+    // 보류 처리 (hold 웹훅 → 시트 상태 '보류' + 영업툴 '실패·보류' 딜 생성)
+    async function doHold() {
+      if (!currentDetail) return;
+      const ta = document.getElementById('hold-reason');
+      const reason = (ta?.value || '').trim();
+      if (!reason) { toast('보류 사유를 입력하세요', 'error'); ta?.focus(); return; }
+      const btn = document.getElementById('hold-btn');
+      const id = recordId(currentDetail);
+      const r = currentDetail;
+      const prevMemo = String(currentDetail.assign_memo || '').trim();
+      const entry = nowStamp() + '\n' + '⏸ 보류: ' + reason;
+      const combined = prevMemo ? (entry + MEMO_SEP + prevMemo) : entry;
+
+      btn.classList.add('loading'); btn.disabled = true;
+      try {
+        const res = await fetchWithTimeout(CONFIG.holdWebhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'hold',
+            type: 'inquiry',
+            id, row: id,
+            status: '보류',
+            hold_reason: reason,
+            assignee: '',
+            assign_memo: combined,
+            // 영업툴 실패·보류 딜 생성용 정보
+            company_name: r.company_name || '',
+            company_type: r.company_type || '',
+            client_name: r.client_name || '',
+            client_position: r.client_position || '',
+            client_phone: r.client_phone || '',
+            client_email: r.client_email || '',
+            address: r.address || '',
+            inflow: r.inflow || '',
+            inquiry: r.inquiry || ''
+          })
+        }, CONFIG.timeout);
+        if (!res.ok) throw new Error('서버 응답 ' + res.status);
+        Object.assign(currentDetail, { status: '보류', assign_memo: combined });
+        toast('보류 처리 완료 ⏸ (영업툴 실패·보류로 이동)', 'success');
+        // 보류 탭으로 전환
+        historyAssign = 'hold';
+        document.querySelectorAll('#history-assigntabs .assign-tab').forEach(b => b.classList.toggle('active', b.dataset.assign === 'hold'));
+        openDetail(currentDetail);
+        renderHistory();
+      } catch (err) {
+        log('error', '보류 처리 실패', { error: err.message });
+        toast('보류 실패: ' + err.message, 'error');
+      } finally {
+        btn.classList.remove('loading'); btn.disabled = false;
+      }
+    }
+
+    // 보류 해제 (수정 웹훅 → 시트 상태 '접수'로 되돌려 미배정으로 복귀)
+    async function doUnhold() {
+      if (!currentDetail) return;
+      if (!confirm('보류를 해제하고 미배정으로 되돌릴까요?\n(영업툴의 실패·보류 딜은 영업툴에서 직접 정리해주세요)')) return;
+      const btn = document.getElementById('unhold-btn');
+      const id = recordId(currentDetail);
+      const data = { ...currentDetail, status: '접수' };
+
+      btn.classList.add('loading'); btn.disabled = true;
+      try {
+        const res = await fetchWithTimeout(CONFIG.updateWebhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'update', type: 'inquiry', id, row: id, data })
+        }, CONFIG.timeout);
+        if (!res.ok) throw new Error('서버 응답 ' + res.status);
+        currentDetail.status = '접수';
+        toast('보류 해제 완료 ↩︎ (미배정으로 복귀)', 'success');
+        historyAssign = 'unassigned';
+        document.querySelectorAll('#history-assigntabs .assign-tab').forEach(b => b.classList.toggle('active', b.dataset.assign === 'unassigned'));
+        openDetail(currentDetail);
+        renderHistory();
+      } catch (err) {
+        log('error', '보류 해제 실패', { error: err.message });
+        toast('보류 해제 실패: ' + err.message, 'error');
       } finally {
         btn.classList.remove('loading'); btn.disabled = false;
       }
